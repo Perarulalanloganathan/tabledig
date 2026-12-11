@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 Found by checking an external audit against the code (reproduced first; claims that did not reproduce were
 left alone).

@@ -10,6 +10,6 @@ identifiers:
 url: "https://perarulalanloganathan.github.io/tabledig/"
 authors:
   - alias: Perarulalanloganathan
-version: 1.0.0
-date-released: "2026-11-26"
+version: 1.1.0
+date-released: "2026-12-11"
 keywords: [pdf, tables, information-extraction, ocr, validation]
