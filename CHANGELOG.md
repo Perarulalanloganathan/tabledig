@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+Found by checking an external audit against the code (reproduced first; claims that did not reproduce were
+left alone).
+
+- **Fix: a declared unit is no longer applied to rows that are not amounts.** Under "Rs. in crores",
+  `normalize_units=True` used to multiply a 15% margin, an EPS of 12, a ratio of 0.4 and a headcount of 1,200
+  by 10,000,000. Percentages, per-share figures, ratios/rates and counts are now left as printed, their
+  `unit` is `None` (also without `normalize_units`), and `note` says why. Share counts still follow the
+  page unit. This changes output for those rows; amounts are unchanged.
+- **Dashes are flagged.** A dash cell (`-`, `—`, `nil`) is still read as 0 by default, but the record's `note`
+  now says so (`raw_value` already kept the text). New option `dash_as="missing"` returns `value=None` instead.
+- **Close matches are flagged.** When another row (or the same label on another page with different figures)
+  scored within `ambiguity_margin` points (default 10, `0` = off) of the chosen one, `note` names it, e.g.
+  "Revenue" matching "Segment revenue" over "Revenue from operations". Ranking is unchanged.
+- Known and unchanged: "N/A" cells produce no record.
+
 ## 1.0.0
 
 First stable release. From here the public API, CLI flags and JSON schema version 1 follow semantic

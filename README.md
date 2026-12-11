@@ -292,6 +292,9 @@ in this repository.
 - Borderless tables without a recognisable header get generic column names (`col_2`, `col_3`...).
 - Free-form prose ("revenue rose 12% to $4.2m") is deliberately not read: a sentence has no row structure.
 - PDFs whose text layer has no spaces between words (some government exports) cannot be matched by label.
+- A dash cell is read as 0 (flagged in `note`; `dash_as="missing"` gives `None`); "N/A" cells yield no record.
+- Unit scaling (`normalize_units`) applies to amounts only; % / per-share / ratio / count rows are left as printed.
+- When two rows score close (e.g. "Revenue" vs "Segment revenue"), the record's `note` names the runner-up: check it.
 - Matching is lexical; it will not know that "turnover" means "revenue" unless you add an alias.
 
 ## Roadmap
