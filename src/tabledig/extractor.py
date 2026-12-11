@@ -15,7 +15,7 @@ from .config import coerce_attributes
 from .fallback import MAX_FALLBACK_SCORE, Resolver
 from .matcher import score_label
 from .models import Attribute, Record, Table
-from .normalize import is_labelish, parse_number
+from .normalize import is_dash, is_labelish, non_monetary_reason, parse_number
 from .reader import read_tables
 from .validate import check_tables
 
@@ -119,6 +119,13 @@ class Extractor:
         Add ``alternatives`` (runner-up labels that were not chosen).
     decimal:
         ``"."`` or ``","`` to force the decimal mark (default: auto-detect, so ``1.234,56`` works).
+    dash_as:
+        How a dash cell (``-``, ``—``, ``nil``) is read: ``"zero"`` (default, the accounting convention:
+        value 0.0) or ``"missing"`` (value ``None``). The original text stays in ``raw_value`` and the
+        record's ``note`` says a dash was seen, so a "no figure" is never mistaken for a reported zero.
+    ambiguity_margin:
+        A found value gets a ``note`` naming other rows (or other pages) that scored within this many
+        points of the winner (default 10; ``0`` switches it off). Ranking is not changed.
     """
 
     def __init__(
@@ -130,6 +137,8 @@ class Extractor:
         normalize_units: bool = False,
         include_missing: bool = True,
         decimal: Optional[str] = None,
+        dash_as: str = "zero",
+        ambiguity_margin: float = 10.0,
         password: Optional[str] = None,
         ocr: object = "auto",
         ocr_lang: str = "eng",
@@ -153,6 +162,10 @@ class Extractor:
         self.normalize_units = normalize_units
         self.include_missing = include_missing
         self.decimal = decimal
+        if dash_as not in ("zero", "missing"):
+            raise ValueError("dash_as must be 'zero' or 'missing'")
+        self.dash_as = dash_as
+        self.ambiguity_margin = ambiguity_margin
         self.password = password
         self.ocr = ocr
         self.ocr_lang = ocr_lang
@@ -207,6 +220,10 @@ class Extractor:
                 continue
             for cand in candidates[: self.top_k]:
                 new = self._to_records(file_name, attribute, cand, checks)
+                close = _close_matches(cand, candidates, self.ambiguity_margin)
+                if close:
+                    for r in new:
+                        r.note = _join_notes(r.note, close)
                 if self.explain:
                     alts = _alternatives(cand, candidates)
                     for r in new:
@@ -314,7 +331,20 @@ class Extractor:
             if cand.method not in _LEXICAL_METHODS:
                 confidence = round(confidence * 0.8, 3)  # a resolver's pick is less certain by design
         out = []
+        non_amount = non_monetary_reason(cand.label)
         for column, raw, number in cand.values:
+            reason = non_amount or non_monetary_reason(None, raw)
+            row_scale = 1.0 if reason else scale
+            row_unit = None if reason else ("base" if scale != 1.0 else (unit.name if unit else None))
+            notes = []
+            if reason and unit is not None:
+                notes.append(f"unit '{unit.name}' not applied: this row is {reason}, not an amount")
+            value: Optional[float] = number * row_scale
+            if is_dash(raw):
+                notes.append("cell is a dash: read as 0" if self.dash_as == "zero"
+                             else "cell is a dash: no figure stated")
+                if self.dash_as == "missing":
+                    value = None
             out.append(
                 Record(
                     file=file_name,
@@ -324,8 +354,9 @@ class Extractor:
                     page=cand.table.page,
                     column=column,
                     raw_value=raw,
-                    value=number * scale,
-                    unit="base" if scale != 1.0 else (unit.name if unit else None),
+                    value=value,
+                    unit=row_unit,
+                    note="; ".join(notes) or None,
                     score=cand.score,
                     method=cand.method,
                     source=cand.table.source,
@@ -363,7 +394,8 @@ class Extractor:
         h = hashlib.sha256()
         h.update(path.read_bytes())
         settings = (self.attributes, self.min_score, self.top_k, self.normalize_units, self.include_missing,
-                    self.decimal, self.ocr, self.ocr_lang, self.validate, self.evidence, self.explain,
+                    self.decimal, self.dash_as, self.ambiguity_margin,
+                    self.ocr, self.ocr_lang, self.validate, self.evidence, self.explain,
                     self.columns, __version__)
         h.update(repr(settings).encode())
         return h.hexdigest()
@@ -386,6 +418,33 @@ class Extractor:
         tmp = entry.with_suffix(".tmp")
         tmp.write_text(json.dumps([asdict(r) for r in records]), encoding="utf-8")
         tmp.replace(entry)  # atomic: an interrupted run never leaves a half-written entry
+
+
+def _join_notes(existing: Optional[str], extra: str) -> str:
+    return f"{existing}; {extra}" if existing else extra
+
+
+def _close_matches(cand: "_Candidate", candidates: list, margin: float) -> Optional[str]:
+    """Describe other rows that scored within ``margin`` points of ``cand`` (not the same row)."""
+    if margin <= 0:
+        return None
+    mine = tuple(v[1] for v in cand.values)
+    seen: list[str] = []
+    for other in candidates:
+        if other is cand or other.score < cand.score - margin:
+            continue
+        if other.label == cand.label and other.table.page == cand.table.page:
+            continue
+        if other.label == cand.label and tuple(v[1] for v in other.values) == mine:
+            continue  # the same figures repeated elsewhere
+        text = f"'{other.label}' (page {other.table.page}, score {other.score:g})"
+        if text not in seen:
+            seen.append(text)
+        if len(seen) == 3:
+            break
+    if not seen:
+        return None
+    return f"close match, check the row: also {', '.join(seen)} vs {cand.score:g} for '{cand.label}'"
 
 
 _YEAR = re.compile(r"(?<!\d)((?:19|20)\d{2})(?:\s*[-/\u2013]\s*(\d{2}))?(?!\d)")

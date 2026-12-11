@@ -7,6 +7,11 @@ from typing import Optional
 from .models import Unit
 
 _DASHES = {"-", "--", "–", "—", "nil", "n/a-", "—-"}
+
+
+def is_dash(text: object) -> bool:
+    """True for a dash-like placeholder cell (``-``, ``—``, ``nil``). It may mean zero or "no figure"."""
+    return text is not None and str(text).strip().lower() in _DASHES
 _CURRENCY = re.compile(r"(?i)(?:\brs\.?|\binr\b|\busd\b|\beur\b|\bgbp\b|us\$|[₹$€£])")
 _PLAIN_NUMBER = re.compile(r"(?:\d+(?:\.\d*)?|\.\d+)")
 YEAR_LIKE = re.compile(r"^(?:19|20)\d{2}$")
@@ -143,3 +148,32 @@ def is_labelish(text: str) -> bool:
     if any(ch.isalpha() for ch in text):
         return True
     return bool(_RANGE_LABEL.match(text)) and parse_number(text) is None
+
+
+# Rows whose values are not money, so a page-level unit ("in crores") must not be applied to them.
+_NON_MONETARY = (
+    (re.compile(r"%|\bper\s*cent\b|\bpercent(?:age)?\b"), "a percentage"),
+    (re.compile(r"\bper\s+(?:equity\s+)?share\b|\beps\b"), "a per-share figure"),
+    (re.compile(r"\b(?:ratio|margin|yield|multiple|rate|days|times)\b"), "a ratio or rate"),
+    (
+        re.compile(r"\b(?:number|no\.?)\s+of\b(?!\s+(?:equity\s+)?shares)|\bheadcount\b|\bemployees\b"),
+        "a count",
+    ),
+    (re.compile(r"\breturn\s+on\b"), "a ratio or rate"),
+)
+
+
+def non_monetary_reason(label: object, raw: object = None) -> Optional[str]:
+    """Why a row is not an amount ("a percentage", "a per-share figure", ...), or ``None`` if it may be one.
+
+    Used to keep a declared unit such as "Rs. in crores" off margins, ratios, per-share figures and
+    counts. Deliberately conservative about *scaling*: when in doubt the number is left as printed.
+    """
+    raw_text = "" if raw is None else str(raw)
+    if "%" in raw_text:
+        return "a percentage"
+    text = str(label or "").lower()
+    for pattern, reason in _NON_MONETARY:
+        if pattern.search(text):
+            return reason
+    return None

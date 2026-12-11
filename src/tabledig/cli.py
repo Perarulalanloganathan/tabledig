@@ -92,6 +92,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="decimal mark: auto-detect (default), or force dot (1,234.5) / comma (1.234,5)",
     )
     ex.add_argument(
+        "--dash",
+        choices=["zero", "missing"],
+        default="zero",
+        help="how a dash cell (-, —, nil) is read: as 0 (default) or as a missing value (null)",
+    )
+    ex.add_argument(
         "--validate", action="store_true", help="check totals/subtotals add up; adds check + confidence"
     )
     ex.add_argument("--evidence", action="store_true", help="include the full source row text")
@@ -147,6 +153,7 @@ def _cmd_extract(args: argparse.Namespace) -> int:
         cache_dir=args.cache,
         fallback=SemanticResolver() if args.semantic else None,
         decimal={"auto": None, "dot": ".", "comma": ","}[args.decimal],
+        dash_as=args.dash,
     )
     pdfs = _collect_pdfs(args.paths)
     records = extractor.extract_many(pdfs, workers=args.workers)
